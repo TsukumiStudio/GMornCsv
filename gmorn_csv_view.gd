@@ -66,6 +66,19 @@ func _ready() -> void:
 			open_file(_pending_path))
 	_update_toolbar()
 
+func _is_read_only() -> bool:
+	if file_path.is_empty():
+		return false
+	var path := ProjectSettings.globalize_path(file_path).simplify_path()
+	var directories: PackedStringArray = ProjectSettings.get_setting("gmorn_csv/read_only_dirs", PackedStringArray())
+	for directory in directories:
+		if directory.is_empty():
+			continue
+		var prefix := ProjectSettings.globalize_path(directory).simplify_path().trim_suffix("/") + "/"
+		if path.begins_with(prefix):
+			return true
+	return false
+
 func request_open(path: String, reload := false) -> void:
 	_finish_edit()
 	if path.is_empty() or (path == file_path and not reload):
@@ -202,6 +215,8 @@ func _table_input(event: InputEvent) -> void:
 		%Table.accept_event()
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		if _is_read_only():
+			return
 		var item: TreeItem = %Table.get_item_at_position(event.position)
 		var column: int = %Table.get_column_at_position(event.position)
 		if column == 0 and item != null:
@@ -226,6 +241,8 @@ func _table_input(event: InputEvent) -> void:
 			%Table.accept_event()
 
 func _edit_cell(item: TreeItem, column: int) -> void:
+	if _is_read_only():
+		return
 	_finish_edit()
 	var font: Font = %Table.get_theme_font("font")
 	var font_size: int = %Table.get_theme_font_size("font_size")
@@ -280,12 +297,12 @@ func _finish_edit(cancel := false) -> void:
 		item.clear_custom_color(column)
 	_cell_editor.hide()
 	%Table.queue_redraw()
-	if not cancel:
+	if not cancel and not _is_read_only():
 		item.set_text(column, _cell_editor.text)
 		_cell_edited(item, column - 1)
 
 func _column_title_clicked(column: int, button: int) -> void:
-	if button != MOUSE_BUTTON_RIGHT or column < 0:
+	if _is_read_only() or button != MOUSE_BUTTON_RIGHT or column < 0:
 		return
 	%ContextMenu.clear()
 	if column == 0:
@@ -333,7 +350,7 @@ func _record_edit() -> void:
 	_redo.clear()
 
 func _restore_history(source: Array[Dictionary], destination: Array[Dictionary]) -> void:
-	if source.is_empty():
+	if _is_read_only() or source.is_empty():
 		return
 	destination.append(_snapshot())
 	var state: Dictionary = source.pop_back()
@@ -370,6 +387,8 @@ func _refresh_changes() -> void:
 	_update_toolbar()
 
 func _cell_edited(item: TreeItem, column: int) -> void:
+	if _is_read_only():
+		return
 	var index: int = item.get_metadata(0)
 	if column < rows[index].size() and rows[index][column] == item.get_text(column + 1):
 		return
@@ -393,6 +412,8 @@ func _menu_action(id: int) -> void:
 		_delete_column(_menu_column)
 
 func _insert_row(index: int) -> void:
+	if _is_read_only():
+		return
 	_record_edit()
 	var row := PackedStringArray()
 	row.resize(_column_ids.size())
@@ -402,12 +423,16 @@ func _insert_row(index: int) -> void:
 	_render_table()
 
 func _delete_row(index: int) -> void:
+	if _is_read_only():
+		return
 	_record_edit()
 	rows.remove_at(index)
 	_row_origins.remove_at(index)
 	_render_table()
 
 func _insert_column(index: int) -> void:
+	if _is_read_only():
+		return
 	_record_edit()
 	_column_ids.insert(index, _next_column_id)
 	_next_column_id += 1
@@ -418,6 +443,8 @@ func _insert_column(index: int) -> void:
 	_render_table()
 
 func _delete_column(index: int) -> void:
+	if _is_read_only():
+		return
 	if _column_ids.size() == 1:
 		return
 	_record_edit()
@@ -429,11 +456,15 @@ func _delete_column(index: int) -> void:
 
 func _update_toolbar() -> void:
 	%FilePath.text = file_path + (" *" if dirty else "") if not file_path.is_empty() else "GMornCsv"
-	%Save.disabled = not dirty
-	%Discard.disabled = not dirty
+	%Save.disabled = not dirty or _is_read_only()
+	%Discard.disabled = not dirty or _is_read_only()
 	%Reload.disabled = file_path.is_empty()
 
 func save_file() -> bool:
+	if _is_read_only():
+		_finish_edit(true)
+		_error("このCSVは読み取り専用です。")
+		return false
 	_finish_edit()
 	if file_path.is_empty():
 		return false

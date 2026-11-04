@@ -5,6 +5,11 @@ const VIEW := preload("gmorn_csv_view.tscn")
 var _view: Control
 
 func _enter_tree() -> void:
+	var key := "gmorn_csv/read_only_dirs"
+	if not ProjectSettings.has_setting(key):
+		ProjectSettings.set_setting(key, PackedStringArray())
+	ProjectSettings.set_initial_value(key, PackedStringArray())
+	ProjectSettings.set_as_basic(key, true)
 	_view = VIEW.instantiate()
 	EditorInterface.get_editor_main_screen().add_child(_view)
 	_view.hide()
